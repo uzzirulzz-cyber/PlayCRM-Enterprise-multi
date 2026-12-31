@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { computePortfolioTotalUsd, formatCurrencyPrice, formatMoney } from '../../data/markets';
 import { PolarGatewayPanel } from '../PolarGatewayPanel';
+import { ManualBankPanel } from '../ManualBankPanel';
 import type { CloudflareEcosystemData, EcosystemState, MarketAsset, TradeAssetSymbol } from '../../types';
 
 interface WalletPaymentsViewProps {
@@ -153,6 +154,8 @@ export const WalletPaymentsView: React.FC<WalletPaymentsViewProps> = ({
           </div>
         </div>
       </div>
+
+      <ManualBankPanel />
 
       {/* Cloudflare Verified Wallets, Rails & Storefront Orders */}
       <div className="pb-card rounded-2xl p-4 space-y-4">

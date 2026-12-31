@@ -21,6 +21,7 @@ async function hasValidPrincipalBearer(request: Request, env: any): Promise<bool
   }
 }
 import { loginPage } from './loginPage.ts';
+import { handleBankCustomer, isBankCustomerRoute } from '../manualBankRoutes.ts';
 
 export async function handleFetch(
   request: Request,
@@ -28,6 +29,8 @@ export async function handleFetch(
   ctx: CloudflareExecutionContextLike,
 ): Promise<Response> {
   const url = new URL(request.url);
+  if (isBankCustomerRoute(request.method, url.pathname))
+    return handleBankCustomer(request, env as unknown as Record<string, unknown>);
   if (!env.PLAYBEAT_PIN) {
     return new Response('PIN protection is not configured.', { status: 503 });
   }

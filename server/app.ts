@@ -17,6 +17,7 @@ import { registerCloudflareRoutes } from './routes/cloudflare.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
 import { registerCommunicationsRoutes } from './routes/communications.ts';
 import { registerPolarRoutes } from './routes/polar.ts';
+import { installManualBankCustomerRoutes, registerManualBankOwnerRoutes } from './manualBankRoutes.ts';
 import { registerStorefrontRoutes } from './routes/storefront.ts';
 import { registerQatomRoutes } from './routes/qatom.ts';
 import { registerDomainRoutes } from './routes/domains.ts';
@@ -65,6 +66,8 @@ async function createApp(cfEnv: any = null): Promise<Express> {
     res.setHeader('x-request-id', requestId);
     next();
   });
+
+  installManualBankCustomerRoutes(app, cfEnv ?? process.env);
 
   // pino-http is Node-only. Workers emit structured errors through Workers Logs.
   if (!cfEnv?.ASSETS && process.env.CLOUDFLARE_WORKER !== 'true') {
@@ -188,6 +191,7 @@ async function createApp(cfEnv: any = null): Promise<Express> {
   registerDomainRoutes(app, ctx);
   registerAdsenseRoutes(app, ctx);
   registerSalesFlowRoutes(app, ctx);
+  registerManualBankOwnerRoutes(app, salesEnv);
   registerTenantRoutes(app, salesEnv);
 
   // Central JSON error boundary. Provider-specific handlers remain responsible
