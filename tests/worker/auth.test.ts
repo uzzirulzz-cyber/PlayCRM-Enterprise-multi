@@ -51,6 +51,17 @@ describe('worker: configuration gate', () => {
   });
 });
 
+describe('worker: Shopify webhook route isolation', () => {
+  it('routes only the exact Shopify webhook path to its fail-closed handler', async () => {
+    const request = { method: 'POST', body: '{}' };
+    const response = await get('/api/shopify/webhooks/orders', request, makeEnv());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Shopify webhook not configured.' });
+    const unrelated = await get('/api/shopify/webhooks/other', request, makeEnv());
+    expect(unrelated.status).toBe(401);
+  });
+});
+
 describe('worker: login page', () => {
   it('GET /pin serves the hardened HTML login form', async () => {
     const response = await get('/pin');

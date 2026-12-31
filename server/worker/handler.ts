@@ -21,6 +21,7 @@ async function hasValidPrincipalBearer(request: Request, env: any): Promise<bool
   }
 }
 import { loginPage } from './loginPage.ts';
+import { handleShopifyWebhook, SHOPIFY_WEBHOOK_PATH } from './shopifyWebhook.ts';
 
 export async function handleFetch(
   request: Request,
@@ -31,6 +32,10 @@ export async function handleFetch(
   if (!env.PLAYBEAT_PIN) {
     return new Response('PIN protection is not configured.', { status: 503 });
   }
+
+  // This exact Worker-only route authenticates Shopify over the raw request
+  // body; it never delegates to the browser/session-gated Express API.
+  if (url.pathname === SHOPIFY_WEBHOOK_PATH) return handleShopifyWebhook(request, env);
 
   if (url.pathname === '/pin') {
     if (request.method === 'GET') return loginPage(safeNext(url.searchParams.get('next')));

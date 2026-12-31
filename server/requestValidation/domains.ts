@@ -17,6 +17,7 @@ export const DOMAIN_EVENT_TYPES: readonly DomainEventType[] = [
   'enquiry.created',
   'quote.requested',
   'order.created',
+  'order.paid',
   'payment.completed',
   'payment.failed',
   'refund.created',

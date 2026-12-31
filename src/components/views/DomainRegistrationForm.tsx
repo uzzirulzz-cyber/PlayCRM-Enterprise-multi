@@ -12,6 +12,7 @@ const DOMAIN_EVENT_TYPES: DomainEventType[] = [
   'enquiry.created',
   'quote.requested',
   'order.created',
+  'order.paid',
   'payment.completed',
   'payment.failed',
   'refund.created',
