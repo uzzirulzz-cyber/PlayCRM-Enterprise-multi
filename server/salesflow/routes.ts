@@ -11,6 +11,8 @@ import type { Express } from 'express';
 import { buildCrmPipeline } from '../../src/lib/crmPipeline.ts';
 import { buildReport } from '../salesagent/report.ts';
 import type { RouteContext } from '../routes/context.ts';
+import { requirePermission } from '../tenant/context.ts';
+import { dashboardMetrics } from './dashboardMetrics.ts';
 import { recordAudit } from '../tenant/audit.ts';
 import { recordFunnelEvent, sanitizeFunnelPayload } from './analytics.ts';
 import { registerAdRevenueRoutes } from './adRoutes.ts';
@@ -325,6 +327,16 @@ export function registerSalesFlowRoutes(app: Express, ctx: RouteContext): void {
   registerPaymentRoutes(app, ctx);
   app.get('/api/flow/assignment/rules', async (req, res) =>
     run(req, res, 'leads.read', (state) => ({ body: describeAssignmentRules(state) })),
+  );
+
+  app.get('/api/flow/dashboard-metrics', async (req, res) =>
+    run(req, res, 'revenue.read', async (state, { db, principal }) => {
+      for (const permission of ['deals.read', 'leads.read'] as const) {
+        const guard = await requirePermission(db, principal, permission);
+        if (!guard.ok) return { status: guard.status, body: { error: guard.error, code: guard.code } };
+      }
+      return { body: { metrics: dashboardMetrics(state) } };
+    }),
   );
 
   // ---- Revenue reporting -----------------------------------------------------------

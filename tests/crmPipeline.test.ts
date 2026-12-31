@@ -1,5 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { DashboardView, DashboardSurface } from '../src/components/DashboardView.tsx';
+import { INITIAL_MARKETS } from '../src/data/markets.ts';
+import { dashboardMetrics } from '../server/salesflow/dashboardMetrics.ts';
 import { describe, expect, it, vi } from 'vitest';
 import type { Lead } from '../src/types.ts';
 import { buildCrmPipeline, groupCrmSourceRows, summarizeCrmPipeline } from '../src/lib/crmPipeline.ts';
@@ -194,5 +197,88 @@ describe('CRM pipeline read projection', () => {
       open: [{ currency: 'EUR', amount: 50 }],
       won: [{ currency: 'USD', amount: 120 }],
     });
+  });
+});
+
+describe('Command Center canonical read-only metrics', () => {
+  it('renders actual dashboard surface from 27 canonical deals including a native unpriced buyer, never raw duplicates or unevidenced scores', () => {
+    const { eco, base } = fixture();
+    eco.crm.leads.forEach((l) => {
+      l.score = 60;
+    });
+    const raw = mergeCloudflareIntoState(makeBase({ leads: [] }), eco);
+    expect(raw.leads).toHaveLength(31);
+    expect(raw.leads.reduce((n, l) => n + l.dealValue, 0)).toBe(133490);
+    const captured = captureLead(base, {
+      name: 'Public RFP buyer',
+      company: 'Native unpriced buyer',
+      source: 'public-rfp',
+      dealValue: 0,
+      notes: 'Verified buyer request; price not published.',
+    });
+    expect(captured.ok).toBe(true);
+    if (!captured.ok) throw new Error('fixture');
+    const before = structuredClone(base),
+      metrics = dashboardMetrics(base);
+    expect(metrics.dealCount).toBe(27);
+    expect(metrics.leadCount).toBe(27);
+    expect(metrics.currencies).toEqual([
+      { currency: 'USD', pipelineEstimate: 114740, confirmedGross: 0, confirmedNet: 0 },
+    ]);
+    expect(metrics.evidencedScores).toHaveLength(27);
+    expect(metrics.evidencedScores).toContain(captured.lead.score);
+    expect(metrics.averageScore).toBe(Math.round(base.leads.reduce((sum, l) => sum + l.score, 0) / 27));
+    expect(metrics.averageScore).not.toBe(60);
+    expect(metrics.adRoiStatus).toBe('disconnected');
+    expect(base).toEqual(before);
+    const props = {
+      state: raw,
+      cfEcosystem: eco,
+      markets: INITIAL_MARKETS,
+      selectedSymbol: 'BTC' as const,
+      onSelectSymbol: vi.fn(),
+      onNavigate: vi.fn(),
+      onOpenTrade: vi.fn(),
+      onOpenWalletModal: vi.fn(),
+      onOpenCampaignModal: vi.fn(),
+      onOpenEcosystemModal: vi.fn(),
+      onSelectChat: vi.fn(),
+    };
+    const loaded = renderToStaticMarkup(
+      createElement(DashboardSurface, {
+        ...props,
+        metrics,
+        unavailableReason: '',
+        onRefreshMetrics: vi.fn(),
+      }),
+    );
+    expect(loaded).toContain('Command Center');
+    expect(loaded).toContain('USD 114,740');
+    expect(loaded).toContain('USD 0');
+    expect(loaded).toContain('27/27 leads with score evidence');
+    expect(loaded).toContain('Unavailable — ads disconnected');
+    expect(loaded).not.toContain('133,490');
+    expect(loaded).not.toContain('Run AI');
+    const unavailable = renderToStaticMarkup(
+      createElement(DashboardSurface, {
+        ...props,
+        metrics: null,
+        unavailableReason: 'Tenant metrics unavailable',
+        onRefreshMetrics: vi.fn(),
+      }),
+    );
+    expect(unavailable).toContain('Tenant metrics unavailable');
+    expect(unavailable).not.toContain('133,490');
+    expect(unavailable).not.toContain('60%');
+    const initial = renderToStaticMarkup(createElement(DashboardView, props));
+    expect(initial).toContain('Loading tenant metrics');
+    expect(initial).not.toContain('133,490');
+  });
+  it('marks score unavailable if score signals do not substantiate the stored score', () => {
+    const { base } = fixture();
+    base.leads.forEach((l) => {
+      l.score = 99;
+    });
+    expect(dashboardMetrics(base).averageScore).toBeNull();
   });
 });

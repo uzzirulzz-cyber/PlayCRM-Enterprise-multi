@@ -1,6 +1,7 @@
 import type {
   Lead,
   CrmPipelineCard,
+  DashboardMetrics,
   RepQueue,
   LegacyRecoverySummary,
   LegacyReconcileResult,
@@ -32,6 +33,7 @@ export const flowApi = {
   // Sales flow — lead-to-revenue operator workflow (/api/flow/*)
   // ---------------------------------------------------------------------------
 
+  getDashboardMetrics: () => request<{ metrics: DashboardMetrics }>('/api/flow/dashboard-metrics'),
   getCrmPipeline: () => request<{ cards: CrmPipelineCard[] }>('/api/flow/crm-pipeline'),
 
   getFlowQueue: (params?: { repId?: string; horizonDays?: number }) => {

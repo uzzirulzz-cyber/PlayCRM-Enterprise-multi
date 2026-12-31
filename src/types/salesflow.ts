@@ -307,6 +307,23 @@ export interface ProviderMetric {
   note: string;
 }
 
+export interface DashboardMetrics {
+  asOf: string;
+  dealCount: number;
+  leadCount: number;
+  enrichedCount: number;
+  qualifiedCount: number;
+  evidencedScores: number[];
+  averageScore: number | null;
+  currencies: Array<{
+    currency: string;
+    pipelineEstimate: number;
+    confirmedGross: number;
+    confirmedNet: number;
+  }>;
+  adRoiStatus: 'disconnected' | 'unattributed';
+}
+
 export interface FlowRevenueSummary {
   asOf: string;
   range: { from?: string; to?: string };
