@@ -28,7 +28,15 @@ export type OpportunityGateEvidence = {
   evidence: string;
   checkedAt: string;
 };
+export type SourceObservation = {
+  sourceKind: 'official-rfp' | 'authorized-platform-feed' | 'buyer-invitation';
+  authorizationRef: string;
+  evidenceRef: string;
+  observedAt: string;
+  expiresAt: string;
+};
 export type OpportunityInput = {
+  sourceObservation?: SourceObservation;
   platform: string;
   listingId: string;
   url: string;
@@ -96,6 +104,14 @@ export type OpportunityBoard = {
   report: {
     screened: number;
     screenedThisCycle: number;
+    draftQueue: {
+      id: string;
+      title: string;
+      url: string;
+      owner: string;
+      action: 'prepare_draft' | 'owner_review';
+      deadline: string;
+    }[];
     submitted: { id: string; proposalId: string }[];
     won: { id: string; wonRef: string }[];
     settled: { id: string; settlement: Settlement }[];

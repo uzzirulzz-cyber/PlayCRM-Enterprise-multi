@@ -24,6 +24,7 @@ type ImportResult = {
   provided: number;
   newCandidates?: number;
   inserted?: number;
+  refreshed?: number;
   duplicates: number;
   dryRun: boolean;
 };
@@ -103,14 +104,16 @@ export const OpportunityQualification: React.FC = () => {
   const importRows = (dryRun: boolean) =>
     act(async () => {
       const items = JSON.parse(source);
-      const response = await post<ImportResult>('/import', {
+      const path =
+        Array.isArray(items) && items.every((i) => i?.sourceObservation) ? '/source-intake' : '/import';
+      const response = await post<ImportResult>(path, {
         items,
         dryRun,
         confirmation: dryRun ? undefined : 'IMPORT_VERIFIED_SOURCE_LISTINGS',
       });
       return dryRun
         ? `Dry-run: ${response.provided} supplied · ${response.newCandidates} new · ${response.duplicates} duplicates. No opportunity records written.`
-        : `Imported ${response.inserted} actual source listings; skipped ${response.duplicates} duplicates.`;
+        : `Imported ${response.inserted} actual source listings; refreshed ${response.refreshed ?? 0} source observations; skipped ${response.duplicates} duplicates.`;
     });
   const choose = (item: OpportunityRow) => {
     setSelected(item);
@@ -174,7 +177,8 @@ export const OpportunityQualification: React.FC = () => {
               ['Owner-submitted', r.submitted.length],
               ['Owner-recorded won', r.won.length],
               ['Settled receipts', r.settled.length],
-              ['Stalled', r.stalled.length],
+              ['Blocked (await evidence)', r.stalled.length],
+              ['Draft work queue', r.draftQueue.length],
             ].map(([k, v]) => (
               <div className="pb-subtile rounded-lg p-2 text-slate-300" key={k}>
                 {k}: <b>{v}</b>
@@ -204,7 +208,16 @@ export const OpportunityQualification: React.FC = () => {
           )}
           {r.stalled.map((x) => (
             <p className="text-xs text-amber-200" key={x.id}>
-              Escalate {x.id} · {x.cycles} cycles · {x.blocker} · owner {x.owner}
+              Await changed evidence {x.id} · {x.cycles} assessment attempts · {x.blocker} · owner {x.owner}
+            </p>
+          ))}
+          {r.draftQueue.map((x) => (
+            <p className="text-xs text-emerald-200" key={x.id}>
+              {x.action === 'prepare_draft' ? 'Prepare draft' : 'Owner review'} ·{' '}
+              <a href={x.url} target="_blank" rel="noopener noreferrer">
+                {x.title}
+              </a>{' '}
+              · {x.owner} · {x.deadline || 'Deadline not published'}
             </p>
           ))}
           {r.deadlines.map((x) => (
@@ -256,7 +269,9 @@ export const OpportunityQualification: React.FC = () => {
             </summary>
             <p className="text-xs text-slate-400">
               Paste actual platform/RFP records. The blank schema is not a buyer record. Unknown evidence must
-              remain unknown. No price totals or proposals are created.
+              remain unknown. For authorized source intake, attach sourceObservation (sourceKind,
+              authorizationRef, evidenceRef, observedAt, expiresAt); no platform scraping, spending or
+              sending. Legacy imports remain on Hold until evidence is refreshed.
             </p>
             <button
               type="button"
@@ -264,6 +279,32 @@ export const OpportunityQualification: React.FC = () => {
               onClick={() => setSource(JSON.stringify([example], null, 2))}
             >
               Show blank schema
+            </button>
+            <button
+              type="button"
+              className={btnCls}
+              onClick={() =>
+                setSource(
+                  JSON.stringify(
+                    [
+                      {
+                        ...example,
+                        sourceObservation: {
+                          sourceKind: 'authorized-platform-feed',
+                          authorizationRef: '',
+                          evidenceRef: '',
+                          observedAt: '',
+                          expiresAt: '',
+                        },
+                      },
+                    ],
+                    null,
+                    2,
+                  ),
+                )
+              }
+            >
+              Show authorized source schema
             </button>
             <textarea
               aria-label="Buyer opportunity input JSON"

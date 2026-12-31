@@ -3,6 +3,7 @@ import {
   OPPORTUNITY_LANES,
   type OpportunityInput,
   type OpportunityAssessment,
+  type SourceObservation,
 } from '../../src/types/opportunities.ts';
 
 const clean = (v: unknown, max = 500): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -60,7 +61,41 @@ export function parseOpportunity(raw: unknown): OpportunityInput {
     };
   });
   const channel = v.channel === 'platform' || v.channel === 'official-rfp' ? v.channel : 'none';
+  let sourceObservation: SourceObservation | undefined;
+  if (v.sourceObservation !== undefined) {
+    if (!v.sourceObservation || typeof v.sourceObservation !== 'object' || Array.isArray(v.sourceObservation))
+      throw new Error('Source observation must be an object.');
+    const o = v.sourceObservation as Record<string, unknown>;
+    const sourceKind = o.sourceKind;
+    if (
+      (sourceKind !== 'official-rfp' || v.kind !== 'rfp' || channel !== 'official-rfp') &&
+      (sourceKind !== 'authorized-platform-feed' || v.kind !== 'marketplace' || channel !== 'platform') &&
+      (sourceKind !== 'buyer-invitation' || v.kind !== 'invitation' || channel === 'none')
+    )
+      throw new Error('Source type must match the permitted buyer channel.');
+    const authorizationRef = clean(o.authorizationRef, 300),
+      evidenceRef = clean(o.evidenceRef, 500),
+      observedAt = clean(o.observedAt, 40),
+      expiresAt = clean(o.expiresAt, 40);
+    if (
+      !authorizationRef ||
+      !evidenceRef ||
+      !Number.isFinite(Date.parse(observedAt)) ||
+      !Number.isFinite(Date.parse(expiresAt)) ||
+      Date.parse(expiresAt) <= Date.parse(observedAt) ||
+      Date.parse(expiresAt) - Date.parse(observedAt) > 7 * 86400000
+    )
+      throw new Error('Source authorization, evidence and a bounded observation expiry are required.');
+    sourceObservation = {
+      sourceKind: sourceKind as SourceObservation['sourceKind'],
+      authorizationRef,
+      evidenceRef,
+      observedAt: new Date(observedAt).toISOString(),
+      expiresAt: new Date(expiresAt).toISOString(),
+    };
+  }
   return {
+    ...(sourceObservation ? { sourceObservation } : {}),
     platform,
     listingId,
     url,
@@ -82,6 +117,23 @@ export function parseOpportunity(raw: unknown): OpportunityInput {
     nextAction: clean(v.nextAction, 500),
     nextActionDate: date(v.nextActionDate),
   };
+}
+export function validateFreshSource(v: OpportunityInput, now = new Date(), allowClosed = false) {
+  const o = v.sourceObservation;
+  if (
+    !o ||
+    (v.listingOpen !== true && !(allowClosed && v.listingOpen === false)) ||
+    Date.parse(o.observedAt) > +now ||
+    +now - Date.parse(o.observedAt) > 86400000 ||
+    Date.parse(o.expiresAt) <= +now ||
+    (v.listingOpen === true && v.deadline && v.deadline < now.toISOString().slice(0, 10))
+  )
+    throw new Error('A recent, open, authorized listing observation with unexpired evidence is required.');
+}
+export function sameOpportunityEvidence(a: OpportunityInput, b: OpportunityInput) {
+  const semantic = (v: OpportunityInput) =>
+    JSON.stringify({ ...v, gates: v.gates.map((g) => ({ ...g, checkedAt: g.pass ? g.checkedAt : '' })) });
+  return semantic(a) === semantic(b);
 }
 export function assessOpportunity(v: OpportunityInput, now = new Date()): OpportunityAssessment {
   const today = now.toISOString().slice(0, 10),
@@ -121,17 +173,27 @@ export function assessOpportunity(v: OpportunityInput, now = new Date()): Opport
     return { gate, pass: !blocker, blocker };
   });
   const first = gates.find((g) => !g.pass);
-  const blocker = first
-    ? first.gate + ': ' + first.blocker
-    : !v.owner
-      ? 'Named human owner missing'
-      : !v.scope || !v.milestones || !v.proposedPrice || !v.nextAction || !v.nextActionDate
-        ? 'Prepare scope, milestones, price and dated next action'
-        : v.nextActionDate < today
-          ? 'Next action date expired'
-          : v.deadline && v.deadline < today
-            ? 'Buyer deadline expired'
-            : '';
+  const observationBlocker =
+    v.sourceObservation && v.listingOpen !== true
+      ? 'Authorized source confirms buyer listing closed or unavailable'
+      : v.sourceObservation &&
+          (Date.parse(v.sourceObservation.expiresAt) <= +now ||
+            Date.parse(v.sourceObservation.observedAt) > +now)
+        ? 'Authorized source observation expired — capture fresh source evidence'
+        : '';
+  const blocker =
+    observationBlocker ||
+    (first
+      ? first.gate + ': ' + first.blocker
+      : !v.owner
+        ? 'Named human owner missing'
+        : !v.scope || !v.milestones || !v.proposedPrice || !v.nextAction || !v.nextActionDate
+          ? 'Prepare scope, milestones, price and dated next action'
+          : v.nextActionDate < today
+            ? 'Next action date expired'
+            : v.deadline && v.deadline < today
+              ? 'Buyer deadline expired'
+              : '');
   return {
     gates,
     ready: !blocker,
