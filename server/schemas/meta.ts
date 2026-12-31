@@ -36,3 +36,59 @@ export const metaWhatsappSendBody = z
     path: ['templateName'],
   })
   .strict();
+
+const metaObjectId = z.string().regex(/^[0-9]{5,32}$/, 'Enter a valid numeric Meta object ID.');
+const metaHttpsUrl = z
+  .string()
+  .url('Enter a valid URL.')
+  .refine((value) => value.startsWith('https://'), 'Meta ad URLs must use HTTPS.');
+
+export const metaAdResourceBody = z.discriminatedUnion('resource', [
+  z
+    .object({
+      resource: z.literal('campaign'),
+      adAccountId: metaObjectId,
+      name: z.string().trim().min(1).max(100),
+      specialAdCategory: z.enum([
+        'NONE',
+        'HOUSING',
+        'EMPLOYMENT',
+        'CREDIT',
+        'ISSUES_ELECTIONS_POLITICS',
+      ]),
+    })
+    .strict(),
+  z
+    .object({
+      resource: z.literal('adset'),
+      adAccountId: metaObjectId,
+      campaignId: metaObjectId,
+      name: z.string().trim().min(1).max(100),
+      dailyBudget: z.number().int().positive().max(1000000000),
+      bidAmount: z.number().int().positive().max(1000000000),
+      country: z.string().regex(/^[A-Z]{2}$/, 'Use a two-letter uppercase country code.'),
+    })
+    .strict(),
+  z
+    .object({
+      resource: z.literal('creative'),
+      adAccountId: metaObjectId,
+      pageId: metaObjectId,
+      name: z.string().trim().min(1).max(100),
+      destinationUrl: metaHttpsUrl,
+      imageUrl: metaHttpsUrl,
+      primaryText: z.string().trim().min(1).max(2200),
+      headline: z.string().trim().min(1).max(200),
+      description: z.string().trim().max(200).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      resource: z.literal('ad'),
+      adAccountId: metaObjectId,
+      adSetId: metaObjectId,
+      creativeId: metaObjectId,
+      name: z.string().trim().min(1).max(100),
+    })
+    .strict(),
+]);

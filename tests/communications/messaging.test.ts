@@ -254,7 +254,7 @@ describe('sendMessage', () => {
     });
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://graph.facebook.com/v23.0/123456789012/messages');
+    expect(url).toBe('https://graph.facebook.com/v27.0/123456789012/messages');
     expect(init.method).toBe('POST');
     const body = JSON.parse(init.body as string);
     expect(body).toMatchObject({

@@ -5,6 +5,7 @@ import type { CommunicationProvider } from '../../src/types.ts';
 import { envTruthy } from './env.ts';
 import { nowStamp } from '../db/connection.ts';
 import { DEFAULT_COMMUNICATION_PROVIDERS } from '../db/state.ts';
+import { META_GRAPH_BASE } from '../meta/config.ts';
 
 async function probeResend(apiKey: string): Promise<{ ok: boolean; error?: string }> {
   try {
@@ -24,7 +25,7 @@ async function probeResend(apiKey: string): Promise<{ ok: boolean; error?: strin
 
 async function probeMeta(accessToken: string): Promise<{ ok: boolean; error?: string }> {
   try {
-    const res = await fetch('https://graph.facebook.com/v23.0/me?fields=id,name', {
+    const res = await fetch(`${META_GRAPH_BASE}/me?fields=id,name`, {
       headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
     });
     if (res.ok) return { ok: true };

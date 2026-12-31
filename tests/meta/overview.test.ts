@@ -20,7 +20,7 @@ describe('getMetaOverview', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const overview = await getMetaOverview(makeCfWhatsApp());
-    expect(overview.graphApiVersion).toBe('v23.0');
+    expect(overview.graphApiVersion).toBe('v27.0');
     expect(overview.graphStatus).toBe('unconfigured');
     expect(overview.tokenConfigured).toBe(false);
     expect(overview.tokenHashPrefix).toBeNull();

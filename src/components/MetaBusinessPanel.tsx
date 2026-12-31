@@ -14,12 +14,21 @@ import { api } from '../lib/api';
 import type { MetaOverview } from '../types';
 
 import { MetaDispatchers } from './MetaDispatchers';
+import { MetaAdsCreator } from './MetaAdsCreator';
 export interface MetaBusinessPanelProps {
   onNotify?: (kind: 'success' | 'error', text: string) => void;
   onRefreshState?: () => Promise<void>;
 }
 
 type AssetFilter = 'ALL' | 'CHANNELS' | 'DATA' | 'APPS';
+
+const REQUESTED_META_PERMISSIONS = [
+  'ads_read',
+  'ads_management',
+  'business_management',
+  'pages_read_engagement',
+  'pages_show_list',
+] as const;
 
 export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({ onNotify, onRefreshState }) => {
   const [overview, setOverview] = useState<MetaOverview | null>(null);
@@ -184,6 +193,36 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({ onNotify, 
           </p>
         </div>
       )}
+
+      {/* Meta access-token permissions */}
+      <div className="pb-subtile rounded-xl p-3.5 space-y-2.5">
+        <div>
+          <h3 className="text-xs font-bold text-white">Access token permissions</h3>
+          <p className="mt-1 text-[10.5px] leading-relaxed text-slate-400">
+            Use a Meta System User access token with these permissions. Grant the matching business assets to that system user, then store the token in Settings &gt; Secrets.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {REQUESTED_META_PERMISSIONS.map((scope) => {
+            const permission = overview?.permissions.find((item) => item.permission === scope);
+            const status = permission?.status === 'granted'
+              ? 'Granted'
+              : permission
+                ? permission.status
+                : overview?.tokenConfigured
+                  ? 'Not returned'
+                  : 'Not checked';
+            return (
+              <div key={scope} className="rounded-lg bg-[#071127] px-2.5 py-2">
+                <div className="font-mono-num text-[10px] text-sky-200">{scope}</div>
+                <div className={`mt-1 text-[10px] font-semibold ${status === 'Granted' ? 'text-emerald-300' : 'text-amber-200'}`}>
+                  {status}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Resolved Server / KV Endpoint Configuration */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
@@ -373,6 +412,7 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({ onNotify, 
 
       {/* Live Dispatchers: Meta Conversions API & WhatsApp Cloud API */}
       <MetaDispatchers overview={overview} onNotify={onNotify} onRefreshState={onRefreshState} />
+      <MetaAdsCreator overview={overview} onNotify={onNotify} onRefreshState={onRefreshState} />
     </div>
   );
 };

@@ -112,7 +112,7 @@ export function MetaDispatchers({
             <Database className="h-3.5 w-3.5 text-violet-400" />
             Conversions API (CAPI) Event Dispatcher
           </span>
-          <span className="font-mono-num text-[10px] text-slate-400">SHA-256 PII + v23.0</span>
+          <span className="font-mono-num text-[10px] text-slate-400">SHA-256 PII + v27.0</span>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -288,7 +288,7 @@ export function MetaDispatchers({
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <span className="text-[10.5px] text-slate-400">
-            Sends directly through graph.facebook.com/{overview?.graphApiVersion || 'v23.0'}.
+            Sends directly through graph.facebook.com/{overview?.graphApiVersion || 'v27.0'}.
           </span>
           <button
             type="submit"

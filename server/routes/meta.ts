@@ -1,9 +1,15 @@
 import type { Express } from 'express';
 import { appendAudit, loadDb, saveDb } from '../db.ts';
-import { getMetaOverview, sendMetaConversionsEvent, sendWhatsAppCloudMessage } from '../meta/index.ts';
+import {
+  createMetaAdResource,
+  getMetaOverview,
+  sendMetaConversionsEvent,
+  sendWhatsAppCloudMessage,
+} from '../meta/index.ts';
 import { processInboundWebhook } from '../communications.ts';
 import { validate } from '../validation.ts';
-import { metaCapiEventBody, metaWhatsappSendBody } from '../schemas/meta.ts';
+import { metaAdResourceBody, metaCapiEventBody, metaWhatsappSendBody } from '../schemas/meta.ts';
+import type { MetaAdResourceInput } from '../../src/types.ts';
 import type { RouteContext } from './context.ts';
 
 /**
@@ -38,6 +44,31 @@ export function registerMetaRoutes(app: Express, ctx: RouteContext): void {
       return res.json({ overview, state: ctx.mergeIntoState(await loadDb(), eco) });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Meta Graph sync failed.' });
+    }
+  });
+
+  app.post('/api/meta/ads/resources', validate('body', metaAdResourceBody), async (req, res) => {
+    try {
+      const eco = await ctx.fetchEcosystemCached(false);
+      const body = req.validated!.body as MetaAdResourceInput;
+      const idempotencyKey = req.get('x-client-idempotent-key')?.trim();
+      if (!idempotencyKey || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+        return res.status(400).json({ error: 'A valid idempotency key is required for Meta ad creation.' });
+      }
+      const result = await createMetaAdResource(body, eco.whatsapp, idempotencyKey);
+      const dbState = await loadDb();
+      appendAudit(
+        dbState,
+        'Meta Marketing API',
+        result.ok
+          ? `Created paused ${result.resource} ${result.id} in ad account ${body.adAccountId}`
+          : `Meta ${result.resource} creation failed: ${result.error.message}`,
+        result.ok ? 'info' : 'warning',
+      );
+      await saveDb(dbState);
+      return res.status(result.ok ? 201 : 502).json(result);
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Meta Marketing API creation failed.' });
     }
   });
 

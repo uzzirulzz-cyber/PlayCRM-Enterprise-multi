@@ -103,6 +103,52 @@ export interface MetaOverview {
   declaredPortfolioAssets: MetaDeclaredAsset[];
 }
 
+export type MetaSpecialAdCategory =
+  | 'NONE'
+  | 'HOUSING'
+  | 'EMPLOYMENT'
+  | 'CREDIT'
+  | 'ISSUES_ELECTIONS_POLITICS';
+
+export type MetaAdResourceInput =
+  | {
+      resource: 'campaign';
+      adAccountId: string;
+      name: string;
+      specialAdCategory: MetaSpecialAdCategory;
+    }
+  | {
+      resource: 'adset';
+      adAccountId: string;
+      campaignId: string;
+      name: string;
+      dailyBudget: number;
+      bidAmount: number;
+      country: string;
+    }
+  | {
+      resource: 'creative';
+      adAccountId: string;
+      pageId: string;
+      name: string;
+      destinationUrl: string;
+      imageUrl: string;
+      primaryText: string;
+      headline: string;
+      description?: string;
+    }
+  | {
+      resource: 'ad';
+      adAccountId: string;
+      adSetId: string;
+      creativeId: string;
+      name: string;
+    };
+
+export type MetaAdResourceResult =
+  | { ok: true; resource: MetaAdResourceInput['resource']; id: string }
+  | { ok: false; resource: MetaAdResourceInput['resource']; error: MetaGraphDiagnosticError };
+
 export interface MetaCapiDispatchResult {
   ok: boolean;
   datasetId: string;

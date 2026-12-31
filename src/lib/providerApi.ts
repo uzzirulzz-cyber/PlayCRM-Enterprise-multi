@@ -7,6 +7,8 @@ import type {
   EcosystemState,
   GcpOverview,
   GoogleAuthStatus,
+  MetaAdResourceInput,
+  MetaAdResourceResult,
   MetaCapiDispatchResult,
   MetaOverview,
   MetaWhatsAppSendResult,
@@ -157,6 +159,13 @@ export const providerApi = {
   syncMetaAssets: () =>
     request<{ overview: MetaOverview; state: EcosystemState }>('/api/meta/sync', {
       method: 'POST',
+    }),
+
+  createMetaAdResource: (payload: MetaAdResourceInput, idempotencyKey: string) =>
+    request<MetaAdResourceResult>('/api/meta/ads/resources', {
+      method: 'POST',
+      headers: { 'X-Client-Idempotent-Key': idempotencyKey },
+      body: JSON.stringify(payload),
     }),
 
   sendMetaCapiEvent: (payload: {

@@ -90,7 +90,7 @@ export function postSignedWebhook(app: Express, provider: string, raw: string) {
 export const masterFetch: FetchHandler = (url, init) => {
   const method = String(init?.method || 'GET');
 
-  // Meta Graph API (graph.facebook.com/v23.0).
+  // Meta Graph API (graph.facebook.com/v27.0).
   if (url.includes('graph.facebook.com')) {
     if (url.includes('me/permissions')) {
       return {

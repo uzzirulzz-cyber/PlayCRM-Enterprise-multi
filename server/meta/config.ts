@@ -1,6 +1,6 @@
 import type { CloudflareWhatsAppStatus, MetaDeclaredAsset } from '../../src/types.ts';
 
-export const META_GRAPH_VERSION = 'v23.0';
+export const META_GRAPH_VERSION = 'v27.0';
 export const META_GRAPH_BASE = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
 export const SAFE_META_ID_RE = /^[0-9]{5,32}$/;
 export const SAFE_PHONE_RE = /^[0-9]{7,16}$/;

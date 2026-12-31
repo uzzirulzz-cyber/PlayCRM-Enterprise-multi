@@ -126,7 +126,7 @@ describe('resolveProviders', () => {
     expect(whatsapp.lastError).toBeUndefined();
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://graph.facebook.com/v23.0/me?fields=id,name');
+    expect(url).toBe('https://graph.facebook.com/v27.0/me?fields=id,name');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer meta_token');
   });
 
