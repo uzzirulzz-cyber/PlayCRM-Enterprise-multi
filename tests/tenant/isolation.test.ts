@@ -76,6 +76,28 @@ describe('organization isolation', () => {
     expect(beta.status).toBe(201);
     const stateBefore = await tenantStateMeta(db, alphaOrgId);
     const betaBefore = await tenantStateMeta(db, betaOrgId);
+    const alphaDashboard = await bearer(tokens.alphaAdmin).get('/api/flow/dashboard-metrics');
+    const betaDashboard = await bearer(tokens.betaAdmin).get('/api/flow/dashboard-metrics');
+    expect(alphaDashboard.status).toBe(200);
+    expect(betaDashboard.status).toBe(200);
+    expect(alphaDashboard.body.metrics.currencies).toContainEqual({
+      currency: 'USD',
+      pipelineEstimate: 0,
+      confirmedGross: 0,
+      confirmedNet: 0,
+    });
+    expect(betaDashboard.body.metrics.currencies).toContainEqual({
+      currency: 'USD',
+      pipelineEstimate: 12345,
+      confirmedGross: 0,
+      confirmedNet: 0,
+    });
+    vi.stubEnv('OPERATOR_AUTH_MODE', 'required');
+    try {
+      expect((await request(fixture.app).get('/api/flow/dashboard-metrics')).status).toBe(401);
+    } finally {
+      vi.unstubAllEnvs();
+    }
     const alphaBoard = await bearer(tokens.alphaAdmin).get('/api/flow/crm-pipeline');
     const betaBoard = await bearer(tokens.betaAdmin).get('/api/flow/crm-pipeline');
     expect(alphaBoard.status).toBe(200);

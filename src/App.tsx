@@ -206,9 +206,6 @@ export default function App() {
                 onSelectChat={(chatId) => {
                   void handleSelectChat(chatId);
                 }}
-                aiReport={aiReport}
-                aiLoading={aiLoading}
-                onRunAiBrief={() => void handleRunAiBrief()}
               />
             )}
 

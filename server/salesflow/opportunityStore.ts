@@ -7,7 +7,7 @@ import {
   type OwnerEvent,
   type OpportunityBoard,
 } from '../../src/types/opportunities.ts';
-import { assessOpportunity, laneFor } from './opportunityRules.ts';
+import { assessOpportunity, laneFor, sameOpportunityEvidence } from './opportunityRules.ts';
 import type { RequestPrincipal } from '../tenant/context.ts';
 
 type DbRow = {
@@ -85,6 +85,61 @@ export async function intakeOpportunity(
   if (!row) throw new Error('Opportunity intake could not be read back.');
   return { item: parse(row), duplicate: result.meta.changes === 0 };
 }
+/** Refresh only observed listing facts; never overwrite the human gate evidence/draft. */
+export async function refreshSourceObservation(
+  db: RelationalDb,
+  org: string,
+  current: OpportunityRow,
+  incoming: OpportunityInput,
+  now = new Date(),
+) {
+  const before = current.input.sourceObservation,
+    after = incoming.sourceObservation;
+  if (
+    !after ||
+    !['queued', 'screened', 'ready'].includes(current.stage) ||
+    current.input.platform !== incoming.platform ||
+    current.input.listingId !== incoming.listingId ||
+    current.input.url !== incoming.url ||
+    current.input.kind !== incoming.kind ||
+    current.input.channel !== incoming.channel
+  )
+    return false;
+  if (before && Date.parse(after.observedAt) <= Date.parse(before.observedAt)) return false;
+  const changed =
+    !before ||
+    before.evidenceRef !== after.evidenceRef ||
+    before.authorizationRef !== after.authorizationRef ||
+    before.sourceKind !== after.sourceKind ||
+    Date.parse(before.expiresAt) <= +now ||
+    current.input.listingOpen !== incoming.listingOpen ||
+    current.input.deadline !== incoming.deadline ||
+    current.input.deadlineDetail !== incoming.deadlineDetail ||
+    current.input.title !== incoming.title;
+  const merged = {
+    ...current.input,
+    title: incoming.title,
+    listingOpen: incoming.listingOpen,
+    deadline: incoming.deadline,
+    deadlineDetail: incoming.deadlineDetail,
+    sourceObservation: after,
+  };
+  const result = await db
+    .prepare(
+      "UPDATE crm_opportunities SET payload_json=?, stage=CASE WHEN stage='ready' AND ?=1 THEN 'screened' ELSE stage END, assessment_json=CASE WHEN ?=1 THEN NULL ELSE assessment_json END, updated_at=?,version=version+1 WHERE org_id=? AND id=? AND version=? AND stage IN ('queued','screened','ready')",
+    )
+    .bind(
+      JSON.stringify(merged),
+      changed ? 1 : 0,
+      changed ? 1 : 0,
+      now.toISOString(),
+      org,
+      current.id,
+      current.version,
+    )
+    .run();
+  return result.success && result.meta.changes === 1;
+}
 export async function reviseOpportunity(
   db: RelationalDb,
   org: string,
@@ -101,6 +156,11 @@ export async function reviseOpportunity(
     current.input.url !== input.url
   )
     return false;
+  if (version !== current.version) return false;
+  // Only the authorized source-intake route may change observation provenance.
+  if (JSON.stringify(current.input.sourceObservation) !== JSON.stringify(input.sourceObservation))
+    return false;
+  if (sameOpportunityEvidence(current.input, input)) return true;
   const result = await db
     .prepare(
       "UPDATE crm_opportunities SET payload_json=?, stage=CASE WHEN stage='ready' THEN 'screened' ELSE stage END, assessment_json=NULL, updated_at=?, version=version+1 WHERE org_id=? AND id=? AND version=? AND stage IN ('queued','screened','ready')",
@@ -122,7 +182,7 @@ export async function runOpportunityCycle(
     const rows = (
       await db
         .prepare(
-          "SELECT * FROM crm_opportunities WHERE org_id=? AND lane=? AND stage IN ('queued','screened','ready') AND (last_cycle_slot IS NULL OR last_cycle_slot<? OR assessment_json IS NULL) ORDER BY COALESCE(last_cycle_slot,''),created_at,id LIMIT ?",
+          "SELECT * FROM crm_opportunities WHERE org_id=? AND lane=? AND stage IN ('queued','screened','ready') AND (assessment_json IS NULL OR (json_extract(assessment_json,'$.ready')=1 AND last_cycle_slot<?)) ORDER BY COALESCE(last_cycle_slot,''),created_at,id LIMIT ?",
         )
         .bind(org, lane, slot, perLane)
         .all<DbRow>()
@@ -130,7 +190,7 @@ export async function runOpportunityCycle(
     for (const raw of rows) {
       const item = parse(raw),
         assessment = assessOpportunity(item.input, now);
-      const stalls = assessment.ready ? 0 : item.stalledCycles + (item.lastCycleSlot === slot ? 0 : 1);
+      const stalls = assessment.ready ? 0 : item.stalledCycles + 1;
       const result = await db
         .prepare(
           "UPDATE crm_opportunities SET stage=CASE WHEN stage='queued' OR (stage='ready' AND ?=0) THEN 'screened' ELSE stage END,assessment_json=?,last_cycle_slot=?,stalled_cycles=?,updated_at=?,version=version+1 WHERE org_id=? AND id=? AND version=?",
@@ -365,12 +425,42 @@ export async function opportunityBoard(
         (i) => i.lane === index && i.lastCycleSlot === now.toISOString().slice(0, 13),
       ).length,
       pending: open.filter(
-        (i) => i.lane === index && (i.lastCycleSlot !== now.toISOString().slice(0, 13) || !i.assessment),
+        (i) =>
+          i.lane === index &&
+          (!i.assessment || (i.assessment.ready && i.lastCycleSlot !== now.toISOString().slice(0, 13))),
       ).length,
     })),
     report: {
       screened: items.filter((i) => i.lastCycleSlot).length,
       screenedThisCycle: items.filter((i) => i.lastCycleSlot === now.toISOString().slice(0, 13)).length,
+      draftQueue: open.flatMap((i) => {
+        if (
+          !i.assessment ||
+          !i.input.sourceObservation ||
+          Date.parse(i.input.sourceObservation.expiresAt) <= +now ||
+          i.input.listingOpen !== true ||
+          !i.input.owner
+        )
+          return [];
+        const assessment = assessOpportunity(i.input, now);
+        if (!assessment.gates.every((g) => g.pass) || (i.input.deadline && i.input.deadline < today))
+          return [];
+        if (
+          assessment.ready ||
+          assessment.blocker === 'Prepare scope, milestones, price and dated next action'
+        )
+          return [
+            {
+              id: i.id,
+              title: i.input.title,
+              url: i.input.url,
+              owner: i.input.owner,
+              action: assessment.ready ? ('owner_review' as const) : ('prepare_draft' as const),
+              deadline: i.input.deadline,
+            },
+          ];
+        return [];
+      }),
       submitted: items.flatMap((i) => (i.proposalId ? [{ id: i.id, proposalId: i.proposalId }] : [])),
       won: items.flatMap((i) => (i.wonRef ? [{ id: i.id, wonRef: i.wonRef }] : [])),
       settled: items.flatMap((i) => {
@@ -391,7 +481,7 @@ export async function opportunityBoard(
           : [];
       }),
       stalled: open
-        .filter((i) => i.stalledCycles > 1)
+        .filter((i) => Boolean(i.assessment && !i.assessment.ready))
         .map((i) => ({
           id: i.id,
           cycles: i.stalledCycles,

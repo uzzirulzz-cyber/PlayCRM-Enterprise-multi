@@ -361,12 +361,147 @@ describe('10-lane opportunity workflow through tenant HTTP API', () => {
       vi.unstubAllEnvs();
     }
   });
-  it('rechecks later cycles and escalates stalled opportunities with an owner and blocker', async () => {
+  it('does not repeat unchanged blocked screening in later cycles; reports actual blocker immediately', async () => {
     const { db, alphaOrgId } = fixture;
+    const before = await opportunityBoard(db, alphaOrgId, await loadTenantState(db, alphaOrgId));
+    const blocked = before.items.filter((i) => i.stage === 'screened' && i.assessment && !i.assessment.ready);
     const later = new Date(Date.now() + 2 * 3600000);
     await runOpportunityCycle(db, alphaOrgId, 10, 10, later);
     const board = await opportunityBoard(db, alphaOrgId, await loadTenantState(db, alphaOrgId), later);
+    for (const row of blocked) {
+      const after = board.items.find((i) => i.id === row.id)!;
+      expect(after.version).toBe(row.version);
+      expect(after.stalledCycles).toBe(row.stalledCycles);
+    }
     expect(board.report.stalled.length).toBeGreaterThan(0);
-    expect(board.report.stalled.every((i) => i.owner && i.blocker && i.cycles > 1)).toBe(true);
+    expect(board.report.stalled.every((i) => i.owner && i.blocker && i.cycles >= 1)).toBe(true);
+  });
+  it('ingests only fresh source-observed listings; dedupes unchanged, refreshes observed facts without overwriting human draft, and queues gate-cleared preparation', async () => {
+    const { tokens, bearer, db, betaOrgId } = fixture;
+    const admin = bearer(tokens.betaAdmin),
+      now = new Date();
+    const before = await tenantStateMeta(db, betaOrgId);
+    const raw = {
+      ...candidate('fresh-current'),
+      scope: '',
+      milestones: '',
+      proposedPrice: '',
+      sourceObservation: {
+        sourceKind: 'authorized-platform-feed',
+        authorizationRef: 'owner-authorized test feed',
+        evidenceRef: 'official public posting snapshot fixture',
+        observedAt: now.toISOString(),
+        expiresAt: new Date(+now + 3600000).toISOString(),
+      },
+    };
+    const intake = async (items: unknown[], dryRun = false) =>
+      admin
+        .post(endpoint + '/source-intake')
+        .send({ items, dryRun, confirmation: 'IMPORT_VERIFIED_SOURCE_LISTINGS' });
+    expect((await intake([candidate('unproven')])).status).toBe(400);
+    expect(
+      (
+        await intake([
+          { ...raw, sourceObservation: { ...raw.sourceObservation, sourceKind: 'official-rfp' } },
+        ])
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await intake([
+          {
+            ...raw,
+            sourceObservation: {
+              ...raw.sourceObservation,
+              observedAt: new Date(+now - 86400001).toISOString(),
+            },
+          },
+        ])
+      ).status,
+    ).toBe(400);
+    expect((await intake([raw], true)).body.newCandidates).toBe(1);
+    expect((await admin.get(endpoint)).body.board.items).toHaveLength(0);
+    expect((await intake([raw])).body).toMatchObject({ inserted: 1, refreshed: 0 });
+    expect((await intake([raw])).body).toMatchObject({ inserted: 0, refreshed: 0, duplicates: 1 });
+    await admin.post(endpoint + '/screen').send({ concurrency: 10, perLane: 5 });
+    let board = (await admin.get(endpoint)).body.board;
+    expect(board.report.draftQueue).toHaveLength(1);
+    expect(board.report.draftQueue[0].action).toBe('prepare_draft');
+    let row = board.items[0];
+    await admin.patch(endpoint + '/' + row.id + '/evidence').send({ version: row.version, item: row.input });
+    expect((await admin.get(endpoint)).body.board.items[0].version).toBe(row.version);
+    expect(
+      (
+        await admin.patch(endpoint + '/' + row.id + '/evidence').send({
+          version: row.version,
+          item: {
+            ...row.input,
+            sourceObservation: { ...row.input.sourceObservation, evidenceRef: 'untrusted overwrite' },
+          },
+        })
+      ).status,
+    ).toBe(409);
+    const revised = {
+      ...row.input,
+      scope: 'Verified draft scope',
+      milestones: 'Verified milestone draft',
+      proposedPrice: 'USD 100 draft',
+    };
+    expect(
+      (await admin.patch(endpoint + '/' + row.id + '/evidence').send({ version: row.version, item: revised }))
+        .status,
+    ).toBe(200);
+    await admin.post(endpoint + '/screen').send({ concurrency: 10, perLane: 5 });
+    board = (await admin.get(endpoint)).body.board;
+    row = board.items[0];
+    expect(board.report.draftQueue[0].action).toBe('owner_review');
+    expect(row.stage).toBe('screened');
+    expect(board.report.submitted).toEqual([]);
+    vi.setSystemTime(new Date(+now + 60000));
+    try {
+      const r = {
+        ...raw,
+        title: 'Updated legitimate buyer request',
+        sourceObservation: {
+          ...raw.sourceObservation,
+          evidenceRef: 'changed listing evidence',
+          observedAt: new Date().toISOString(),
+        },
+      };
+      expect((await intake([r])).body).toMatchObject({ inserted: 0, refreshed: 1 });
+      board = (await admin.get(endpoint)).body.board;
+      expect(board.items[0].input.scope).toBe('Verified draft scope');
+      expect(board.items[0].assessment).toBeNull();
+      await admin.post(endpoint + '/screen').send({ concurrency: 10, perLane: 5 });
+      expect((await admin.get(endpoint)).body.board.report.draftQueue).toHaveLength(1);
+      vi.setSystemTime(new Date(+now + 120000));
+      const closing = {
+        ...r,
+        listingOpen: false,
+        sourceObservation: {
+          ...r.sourceObservation,
+          observedAt: new Date().toISOString(),
+          evidenceRef: 'official closed posting snapshot',
+        },
+      };
+      expect(
+        (
+          await intake([
+            { ...closing, listingId: 'never-existing', url: 'https://buyer.example/listing/never-existing' },
+          ])
+        ).status,
+      ).toBe(400);
+      expect((await intake([closing])).body).toMatchObject({ refreshed: 1 });
+      await admin.post(endpoint + '/screen').send({ concurrency: 10, perLane: 5 });
+      const closed = (await admin.get(endpoint)).body.board;
+      expect(closed.report.draftQueue).toHaveLength(0);
+      expect(closed.items[0].assessment.blocker).toContain('closed');
+    } finally {
+      vi.setSystemTime(now);
+    }
+    const expired = new Date(+now + 7200000);
+    const expiredBoard = await opportunityBoard(db, betaOrgId, await loadTenantState(db, betaOrgId), expired);
+    expect(expiredBoard.report.draftQueue).toHaveLength(0);
+    expect(await tenantStateMeta(db, betaOrgId)).toEqual(before);
   });
 });

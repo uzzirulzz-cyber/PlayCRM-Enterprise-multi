@@ -1,12 +1,20 @@
 import React from 'react';
+import { formatDashboardAmounts } from './DashboardAI';
 import { Crown } from 'lucide-react';
-import type { EcosystemState, CloudflareEcosystemData, TradeAssetSymbol, NavPage } from '../../types';
+import type {
+  DashboardMetrics,
+  EcosystemState,
+  CloudflareEcosystemData,
+  TradeAssetSymbol,
+  NavPage,
+} from '../../types';
 import type { MarketAsset } from '../../types';
 import { formatMoney } from '../../data/markets';
 import { resolveActiveTier } from '../../data/markets';
 
 interface DashboardKPIsProps {
   state: EcosystemState;
+  metrics: DashboardMetrics | null;
   cfEcosystem: CloudflareEcosystemData | null;
   markets: Record<TradeAssetSymbol, MarketAsset>;
   onNavigate: (page: NavPage) => void;
@@ -15,15 +23,14 @@ interface DashboardKPIsProps {
 
 export const DashboardKPIs: React.FC<DashboardKPIsProps> = ({
   state,
+  metrics,
   cfEcosystem,
   onNavigate,
   onOpenCampaignModal,
 }) => {
   const totalBalance = state.wallet.usd;
-  const cfConnected = Boolean(cfEcosystem?.configured);
-
-  const totalLeads = state.leads.length;
-  const verifiedLeads = state.leads.filter((l) => l.enriched || l.whatsappVerified).length;
+  const totalLeads = metrics?.leadCount;
+  const verifiedLeads = metrics?.enrichedCount;
 
   const runningCampaignsCount = state.campaigns.filter((c) => c.status === 'Running').length;
   const activeCampaignsTotal = state.campaigns.length;
@@ -66,14 +73,15 @@ export const DashboardKPIs: React.FC<DashboardKPIsProps> = ({
             <div className="premium-kpi-label text-xs font-medium text-slate-300">CRM Leads</div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="premium-kpi-value font-mono-num text-[22px] font-bold tracking-tight text-white">
-                {totalLeads.toLocaleString()}
+                {totalLeads?.toLocaleString() ?? 'Unavailable'}
               </span>
-              <span className="text-[10.5px] font-semibold text-sky-300">
-                {cfConnected ? 'Cloudflare D1' : 'Local'}
-              </span>
+              <span className="text-[10.5px] font-semibold text-sky-300">Tenant workflow</span>
             </div>
             <div className="font-mono-num mt-1.5 text-[11px] text-slate-300">
-              Enriched: <span className="text-white font-semibold">{verifiedLeads.toLocaleString()}</span>
+              Enriched:{' '}
+              <span className="text-white font-semibold">
+                {verifiedLeads?.toLocaleString() ?? 'Unavailable'}
+              </span>
             </div>
           </div>
         </div>
@@ -141,21 +149,14 @@ export const DashboardKPIs: React.FC<DashboardKPIsProps> = ({
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <div className="premium-kpi-label text-xs font-medium text-slate-300">
-              {cfConnected ? 'Verified Settlements' : 'Local revenue (30d)'}
+              Confirmed net collections
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="premium-kpi-value font-mono-num text-[22px] font-bold tracking-tight text-white">
-                $
-                {formatMoney(
-                  cfConnected ? cfEcosystem?.wallets.settledUsdOrders || 0 : state.settings.baseRevenue30d,
-                )}
+                {formatDashboardAmounts(metrics, 'confirmedNet')}
               </span>
             </div>
-            {cfConnected && (
-              <div className="font-mono-num text-[11px] text-slate-300">
-                Verified invoice transfers: {(cfEcosystem?.wallets.verifiedUsdtBalance || 0).toFixed(2)} USDT
-              </div>
-            )}
+            <div className="text-[11px] text-slate-300">Tenant payment ledger · excludes demo</div>
           </div>
         </div>
       </button>

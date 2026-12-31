@@ -1,38 +1,30 @@
 import React from 'react';
 import { Search, CheckCircle2, Star } from 'lucide-react';
-import type { EcosystemState, CloudflareEcosystemData, NavPage } from '../../types';
+import type { DashboardMetrics, EcosystemState, CloudflareEcosystemData, NavPage } from '../../types';
 import { MiniSparkline } from '../Charts';
 
 interface DashboardLeadPulseProps {
   state: EcosystemState;
+  metrics: DashboardMetrics | null;
   cfEcosystem: CloudflareEcosystemData | null;
   onNavigate: (page: NavPage) => void;
   onOpenCampaignModal: () => void;
 }
 
 export const DashboardLeadPulse: React.FC<DashboardLeadPulseProps> = ({
-  state,
+  metrics,
   cfEcosystem,
   onNavigate,
   onOpenCampaignModal,
 }) => {
-  const totalLeads = state.leads.length;
-  const verifiedLeads = state.leads.filter((l) => l.enriched || l.whatsappVerified).length;
-  const qualifiedLeads = state.leads.filter(
-    (l) => l.stage === 'Qualified' || l.stage === 'Proposal' || l.stage === 'Won',
-  ).length;
+  const totalLeads = metrics?.leadCount;
+  const verifiedLeads = metrics?.enrichedCount;
+  const qualifiedLeads = metrics?.qualifiedCount;
   const cfConnected = Boolean(cfEcosystem?.configured);
   const cfQuotesCount = cfEcosystem?.crm.quotes.length || 0;
   const cfOutreachCount = cfEcosystem?.crm.outreach.length || 0;
-
-  const leadSpark = state.leads
-    .slice(0, 14)
-    .map((l) => l.score)
-    .reverse();
-  const avgLeadScore =
-    state.leads.length > 0
-      ? Math.round(state.leads.reduce((s, l) => s + l.score, 0) / state.leads.length)
-      : 0;
+  const leadSpark = metrics?.evidencedScores.slice(0, 14).reverse() || [];
+  const avgLeadScore = metrics?.averageScore;
 
   return (
     <section className="pb-card card rounded-2xl p-4 xl:col-span-4 flex flex-col justify-between">
@@ -60,12 +52,12 @@ export const DashboardLeadPulse: React.FC<DashboardLeadPulseProps> = ({
           <div className="pb-subtile card st rounded-xl p-2.5">
             <div className="flex items-center gap-1 text-[11px] text-sky-400 font-semibold">
               <Search className="h-3.5 w-3.5" />
-              <span>D1 CRM</span>
+              <span>Workflow</span>
             </div>
             <div className="font-mono-num mt-1 text-lg font-bold text-white">
-              {totalLeads.toLocaleString()}
+              {totalLeads?.toLocaleString() ?? '—'}
             </div>
-            <div className="text-[10.5px] text-slate-400">Real Leads</div>
+            <div className="text-[10.5px] text-slate-400">Linked leads</div>
           </div>
           <div className="pb-subtile card st rounded-xl p-2.5">
             <div className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold">
@@ -73,7 +65,7 @@ export const DashboardLeadPulse: React.FC<DashboardLeadPulseProps> = ({
               <span>Verified</span>
             </div>
             <div className="font-mono-num mt-1 text-lg font-bold text-white">
-              {verifiedLeads.toLocaleString()}
+              {verifiedLeads?.toLocaleString() ?? '—'}
             </div>
             <div className="text-[10.5px] text-slate-400">Enriched</div>
           </div>
@@ -83,9 +75,9 @@ export const DashboardLeadPulse: React.FC<DashboardLeadPulseProps> = ({
               <span>Active</span>
             </div>
             <div className="font-mono-num mt-1 text-lg font-bold text-white">
-              {qualifiedLeads.toLocaleString()}
+              {qualifiedLeads?.toLocaleString() ?? '—'}
             </div>
-            <div className="text-[10.5px] text-slate-400">Qualified+</div>
+            <div className="text-[10.5px] text-slate-400">Qualified+ deals</div>
           </div>
         </div>
 
@@ -93,10 +85,14 @@ export const DashboardLeadPulse: React.FC<DashboardLeadPulseProps> = ({
         <div className="mt-3 relative rounded-xl border border-sky-400/10 bg-[#071127]/75 p-2.5">
           {leadSpark.length > 0 && (
             <span className="font-mono-num absolute right-2.5 top-2 rounded-md bg-sky-500/20 px-1.5 py-0.5 text-[10.5px] font-bold text-sky-300 ring-1 ring-sky-400/30">
-              Avg {avgLeadScore}/100
+              Avg evidenced {avgLeadScore}/100
             </span>
           )}
-          <MiniSparkline data={leadSpark} color="#38bdf8" height={58} showDots />
+          {leadSpark.length ? (
+            <MiniSparkline data={leadSpark} color="#38bdf8" height={58} showDots />
+          ) : (
+            <p className="text-xs text-slate-400">No evidenced lead scores available</p>
+          )}
         </div>
       </div>
 
