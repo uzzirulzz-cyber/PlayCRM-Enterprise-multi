@@ -83,11 +83,11 @@ describe('operatorAuth — enforceOperatorAuth', () => {
     process.env['OPERATOR_AUTH_MODE'] = 'required';
     process.env['POLAR_WEBHOOK_SECRET'] = 'polar-test-secret';
     try {
-      // Unsigned webhook: rejected by the fail-closed HMAC check (400), NOT by
+      // Unsigned webhook: rejected by the disabled receipt receiver (503), NOT by
       // operator auth (401) — proving the exemption.
       const response = await request(app).post('/api/polar/webhook').send({ id: 'evt_1' });
-      expect(response.status).toBe(400);
-      expect(response.body.error).toContain('missing webhook-secret');
+      expect(response.status).toBe(503);
+      expect(response.body).toMatchObject({ status: 'receipt_receiver_disabled', counted: false });
     } finally {
       delete process.env['OPERATOR_AUTH_MODE'];
       delete process.env['POLAR_WEBHOOK_SECRET'];

@@ -1,17 +1,14 @@
-import type { Express, Request } from 'express';
-import { getRelationalDb } from '../db/relational.ts';
+import type { Express } from 'express';
 import type { RouteContext } from '../routes/context.ts';
 import { recordAudit } from '../tenant/audit.ts';
 import { recordFunnelEvent } from './analytics.ts';
 import { createSalesFlowRunner, flowBody as bodyOf } from './routeExecution.ts';
 import { findDeal, findQuote } from './lookup.ts';
 import { dealNetCollected, recordPayment, recordRefund } from './payments.ts';
-import { bindCheckout, handlePolarWebhook } from './webhooks.ts';
+import { bindCheckout } from './webhooks.ts';
 import { actorOf, errorStatus, idOf } from './routeHelpers.ts';
 import { recordProviderEvent, markProviderEvent } from './providerLedger.ts';
 export function registerPaymentRoutes(app: Express, ctx: RouteContext) {
-  const db = () => getRelationalDb(ctx.salesEnv);
-
   const run = createSalesFlowRunner(ctx);
 
   // ---- Checkout, payments, refunds ------------------------------------------------
@@ -66,18 +63,6 @@ export function registerPaymentRoutes(app: Express, ctx: RouteContext) {
       { write: true, audit: { action: 'checkout.started', targetType: 'checkout' } },
     ),
   );
-
-  // Provider deliveries authenticate with an HMAC over the raw body, so this route is
-  // exempt from operator auth (server/operatorAuth.ts). It never trusts a client-supplied
-  // organization: the tenant comes from the checkout binding recorded above.
-  app.post('/api/flow/webhooks/polar', async (req, res) => {
-    const outcome = await handlePolarWebhook(db(), ctx.salesEnv as Record<string, string | undefined>, {
-      body: req.body,
-      rawBody: (req as Request & { rawBody?: string }).rawBody ?? null,
-      signature: typeof req.headers['webhook-secret'] === 'string' ? req.headers['webhook-secret'] : null,
-    });
-    return res.status(outcome.status).json(outcome.body);
-  });
 
   app.post('/api/flow/payments', async (req, res) =>
     run(

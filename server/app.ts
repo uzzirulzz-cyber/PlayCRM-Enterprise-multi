@@ -17,6 +17,7 @@ import { registerCloudflareRoutes } from './routes/cloudflare.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
 import { registerCommunicationsRoutes } from './routes/communications.ts';
 import { registerPolarRoutes } from './routes/polar.ts';
+import { installPolarReceiptRoutes } from './polarReceiptRoutes.ts';
 import { registerStorefrontRoutes } from './routes/storefront.ts';
 import { registerQatomRoutes } from './routes/qatom.ts';
 import { registerDomainRoutes } from './routes/domains.ts';
@@ -66,6 +67,8 @@ async function createApp(cfEnv: any = null): Promise<Express> {
     next();
   });
 
+  installPolarReceiptRoutes(app, cfEnv ?? process.env);
+
   // pino-http is Node-only. Workers emit structured errors through Workers Logs.
   if (!cfEnv?.ASSETS && process.env.CLOUDFLARE_WORKER !== 'true') {
     const pinoHttp = (await import('pino-http')).default;
@@ -90,10 +93,7 @@ async function createApp(cfEnv: any = null): Promise<Express> {
       verify: (req, _res, buf) => {
         if (
           typeof req.url === 'string' &&
-          (req.url.startsWith('/api/communications/webhooks') ||
-            req.url.startsWith('/api/lp/webhooks/meta') ||
-            req.url.startsWith('/api/polar/webhook') ||
-            req.url.startsWith('/api/flow/webhooks/'))
+          (req.url.startsWith('/api/communications/webhooks') || req.url.startsWith('/api/lp/webhooks/meta'))
         ) {
           (req as any).rawBody = buf.toString('utf8');
         }

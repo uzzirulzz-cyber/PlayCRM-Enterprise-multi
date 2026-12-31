@@ -8,7 +8,6 @@ import {
 } from '../polar.ts';
 import { validate } from '../validation.ts';
 import { polarCheckoutBody, polarProductBody } from '../schemas/polar.ts';
-import { acceptPolarWebhook } from '../polarWebhook.ts';
 import type { RouteContext } from './context.ts';
 
 /**
@@ -22,39 +21,6 @@ export function registerPolarRoutes(app: Express, _ctx: RouteContext): void {
       return res.json(overview);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Polar verification failed.' });
-    }
-  });
-
-  /**
-   * Inbound Polar.sh webhook (B5). Fail-closed: the `webhook-secret` header
-   * must carry a valid HMAC-SHA256 of the raw body keyed by
-   * POLAR_WEBHOOK_SECRET, and duplicate event ids inside the replay window
-   * are rejected. Exempt from operator auth (cross-origin by design).
-   */
-  app.post('/api/polar/webhook', (req, res) => {
-    try {
-      const signature = req.headers['webhook-secret'] as string | undefined;
-      const rawBody = (req as { rawBody?: string }).rawBody;
-      const error = acceptPolarWebhook(
-        { body: req.body, signature, rawBody },
-        process.env as Record<string, string | undefined>,
-      );
-      if (error) {
-        return res.status(400).json({ error });
-      }
-      const event = req.body as Record<string, unknown> | undefined;
-      const type = event && typeof event['type'] === 'string' ? event['type'] : 'unknown';
-      loadDb()
-        .then((dbState) => {
-          appendAudit(dbState, 'Polar Gateway', `Received verified Polar webhook event "${type}"`);
-          return saveDb(dbState);
-        })
-        .catch(() => {
-          /* audit persistence failure must not fail the webhook ack */
-        });
-      return res.json({ received: true });
-    } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Polar webhook processing failed.' });
     }
   });
 

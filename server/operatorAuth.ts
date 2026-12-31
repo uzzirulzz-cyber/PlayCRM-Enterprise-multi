@@ -35,10 +35,8 @@ const EXEMPT_PREFIXES = [
   '/auth', // login / OAuth callback / logout / credential bootstrap
   '/sales', // own Bearer authed() check in server/salesagent/routes.ts
   '/tenant/invitations/accept', // self-service acceptance; the token itself is the credential
-  '/flow/webhooks', // HMAC-verified provider deliveries, tenant resolved from the binding
   '/communications/webhooks', // HMAC fail-closed
   '/lp/webhooks', // HMAC fail-closed
-  '/polar/webhook', // HMAC fail-closed (B5)
 ];
 
 export function operatorAuthEnabled(): boolean {

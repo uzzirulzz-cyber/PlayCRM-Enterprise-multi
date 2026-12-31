@@ -114,7 +114,8 @@ describe('Worker gate against the tenant API', () => {
       { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"id":"evt-1"}' },
       env,
     );
-    expect(await webhook.text()).toBe('express-stub POST /api/flow/webhooks/polar');
+    expect(webhook.status).toBe(503);
+    expect(await webhook.json()).toMatchObject({ status: 'receipt_receiver_disabled', counted: false });
 
     const accept = await call(
       '/api/tenant/invitations/accept',

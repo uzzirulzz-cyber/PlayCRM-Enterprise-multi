@@ -1,7 +1,7 @@
 // tests/tenant/revenueWorkflow.test.ts — the definition-of-done run: two organizations,
 // the full lead→payment→refund flow, cross-tenant denial, RBAC and audit evidence,
 // all through the real HTTP routes.
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { listAudit } from '../../server/tenant/audit.ts';
@@ -367,58 +367,88 @@ describe('lead-to-payment workflow across two organizations', () => {
       .send({ quoteId: quote.body.quote.id });
     expect(checkout.status).toBe(201);
 
-    const reference = quote.body.quote.reference;
+    const { db, alphaOrgId } = fixture;
+    const merchant = randomUUID(),
+      providerOrder = randomUUID(),
+      providerCheckout = randomUUID();
+    const key = randomBytes(32);
+    const stamp = String(Math.floor(Date.now() / 1000));
     const event = {
-      id: 'evt-http-1',
+      api_version: '2026-10',
       type: 'order.paid',
-      timestamp: '2026-05-01T00:00:00.000Z',
-      data: { amount: 90000, currency: 'usd', metadata: { quote_reference: reference } },
+      timestamp: new Date().toISOString(),
+      data: {
+        id: providerOrder,
+        checkout_id: providerCheckout,
+        organization_id: merchant,
+        currency: 'usd',
+        total_amount: 90000,
+        status: 'paid',
+      },
     };
-    const rawBody = JSON.stringify(event);
-    const secret = randomBytes(32).toString('hex');
-    const signature = createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
-
-    vi.stubEnv('POLAR_WEBHOOK_SECRET', secret);
+    const raw = JSON.stringify(event);
+    const signed = (path: string, id = 'evt-http-1', payload = raw, ts = stamp) => {
+      const signature = createHmac('sha256', key)
+        .update(id + '.' + ts + '.' + payload)
+        .digest('base64');
+      return request(app)
+        .post(path)
+        .set('Content-Type', 'application/json')
+        .set('webhook-id', id)
+        .set('webhook-timestamp', ts)
+        .set('webhook-signature', 'v1,' + signature)
+        .set('webhook-api-version', '2026-10')
+        .send(payload);
+    };
     try {
-      const unsigned = await request(app).post('/api/flow/webhooks/polar').send(event);
-      expect(unsigned.status).toBe(401);
-
-      const paid = await request(app)
-        .post('/api/flow/webhooks/polar')
-        .set('Content-Type', 'application/json')
-        .set('webhook-secret', signature)
-        .send(rawBody);
-      expect(paid.status).toBe(200);
-      expect(paid.body).toMatchObject({ recorded: true, counted: true, status: 'confirmed' });
-
-      const replay = await request(app)
-        .post('/api/flow/webhooks/polar')
-        .set('Content-Type', 'application/json')
-        .set('webhook-secret', signature)
-        .send(rawBody);
-      expect(replay.body).toMatchObject({ recorded: false, counted: false });
-
+      const disabled = await signed('/api/polar/webhook');
+      expect(disabled.status).toBe(503);
+      vi.stubEnv('POLAR_RECEIPT_MODE', 'staging');
+      vi.stubEnv('POLAR_WEBHOOK_SECRET', 'whsec_' + key.toString('base64'));
+      vi.stubEnv('POLAR_ORGANIZATION_ID', merchant);
+      vi.stubEnv('POLAR_WEBHOOK_API_VERSION', '2026-10');
+      vi.stubEnv('POLAR_WEBHOOK_SIGNING_SCHEME', 'standard');
+      expect((await request(app).post('/api/flow/webhooks/polar').send(event)).status).toBe(403);
+      expect((await signed('/api/flow/webhooks/polar')).status).toBe(409);
+      await db
+        .prepare('INSERT INTO polar_verified_order_bindings VALUES (?,?,?,?,?,?,?,?)')
+        .bind(
+          'staging',
+          merchant,
+          providerOrder,
+          providerCheckout,
+          alphaOrgId,
+          quote.body.quote.reference,
+          'USD',
+          90000,
+        )
+        .run();
+      const first = await signed('/api/flow/webhooks/polar');
+      expect(first.status).toBe(202);
+      expect(first.body).toMatchObject({ status: 'inserted', counted: false });
+      const replay = await signed('/api/polar/webhook');
+      expect(replay.status).toBe(202);
+      expect(replay.body).toMatchObject({ status: 'duplicate', counted: false });
+      expect(
+        (
+          await signed(
+            '/api/polar/webhook',
+            'evt-wrong',
+            JSON.stringify({ ...event, data: { ...event.data, currency: 'eur' } }),
+          )
+        ).status,
+      ).toBe(409);
+      expect((await signed('/api/polar/webhook', 'evt-stale', raw, String(Number(stamp) - 301))).status).toBe(
+        403,
+      );
+      const receipt = await db
+        .prepare('SELECT count(*) AS n FROM polar_inbound_receipts WHERE merchant_id=?')
+        .bind(merchant)
+        .first<{ n: number }>();
+      expect(receipt?.n).toBe(1);
       const revenue = await bearer(tokens.alphaManager).get('/api/flow/revenue?source=partner');
       const bucket = revenue.body.perCurrency.find((row: { currency: string }) => row.currency === 'USD');
-      expect(bucket).toMatchObject({ collectedRevenue: 900, paymentsCount: 1, netCollected: 900 });
-
-      const other = await bearer(tokens.betaAdmin).get('/api/flow/revenue');
-      expect(other.body.perCurrency).toEqual([]);
-
-      const health = await bearer(tokens.alphaAdmin).get('/api/tenant/integrations');
-      expect(health.body.retries.providerEvents).toBeGreaterThanOrEqual(1);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-
-    vi.stubEnv('POLAR_WEBHOOK_SECRET', '');
-    try {
-      const unconfigured = await request(app)
-        .post('/api/flow/webhooks/polar')
-        .set('Content-Type', 'application/json')
-        .set('webhook-secret', signature)
-        .send(rawBody);
-      expect(unconfigured.status).toBe(503);
+      expect(bucket?.collectedRevenue ?? 0).toBe(0);
     } finally {
       vi.unstubAllEnvs();
     }

@@ -21,6 +21,7 @@ async function hasValidPrincipalBearer(request: Request, env: any): Promise<bool
   }
 }
 import { loginPage } from './loginPage.ts';
+import { handlePolarReceiptRequest, isPolarReceiptRoute } from '../polarReceiptRoutes.ts';
 
 export async function handleFetch(
   request: Request,
@@ -28,6 +29,8 @@ export async function handleFetch(
   ctx: CloudflareExecutionContextLike,
 ): Promise<Response> {
   const url = new URL(request.url);
+  if (isPolarReceiptRoute(request.method, url.pathname))
+    return handlePolarReceiptRequest(request, env as unknown as Record<string, unknown>);
   if (!env.PLAYBEAT_PIN) {
     return new Response('PIN protection is not configured.', { status: 503 });
   }
@@ -78,10 +81,7 @@ export async function handleFetch(
   // Tenant provider webhooks authenticate with an HMAC over the raw body inside Express
   // (and invitation acceptance with a single-use token hash), so they must not require a
   // browser session. Both paths reject unsigned or invalid deliveries.
-  if (
-    request.method === 'POST' &&
-    (url.pathname.startsWith('/api/flow/webhooks/') || url.pathname === '/api/tenant/invitations/accept')
-  ) {
+  if (request.method === 'POST' && url.pathname === '/api/tenant/invitations/accept') {
     return handler.fetch(request, env, ctx);
   }
 
