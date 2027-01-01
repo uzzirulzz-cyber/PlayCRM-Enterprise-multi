@@ -1,6 +1,11 @@
 {
   "name": "playbeat-salefuel",
   "private": true,
+  "overrides": {
+    "miniflare": {
+      "ws": "^8.23.4"
+    }
+  },
   "version": "0.0.0",
   "type": "module",
   "scripts": {
